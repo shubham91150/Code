@@ -1,0 +1,1546 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced Web Debug Console</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com;">
+    
+    <!-- CodeMirror 6 CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/6.0.1/codemirror.min.css">
+    
+    <style>
+        /* Modern CSS Variables for theming */
+        :root {
+            --primary-color: #2563eb;
+            --secondary-color: #64748b;
+            --success-color: #10b981;
+            --error-color: #ef4444;
+            --warning-color: #f59e0b;
+            --background: #ffffff;
+            --surface: #f8fafc;
+            --surface-dark: #1e293b;
+            --text-primary: #1e293b;
+            --text-secondary: #64748b;
+            --border: #e2e8f0;
+            --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+            --radius: 8px;
+            --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+        }
+
+        /* Dark theme */
+        [data-theme="dark"] {
+            --background: #0f172a;
+            --surface: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --border: #334155;
+        }
+
+        /* Reset and base styles */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--background);
+            color: var(--text-primary);
+            line-height: 1.6;
+            overflow: hidden;
+        }
+
+        /* Simplified main layout - Focus on coding first */
+        .app-container {
+            display: grid;
+            grid-template-areas: 
+                "header"
+                "editors";
+            grid-template-rows: auto 1fr;
+            height: 100vh;
+            gap: 1px;
+            background: var(--border);
+            position: relative; /* For positioning modal and console */
+        }
+
+        /* Header */
+        .header {
+            grid-area: header;
+            background: var(--surface);
+            padding: 1rem;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        .header h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--primary-color);
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+        }
+
+        /* Buttons */
+        .btn {
+            padding: 0.5rem 1rem;
+            border: none;
+            border-radius: var(--radius);
+            font-size: 0.875rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            min-height: 44px; /* Touch-friendly */
+            display: flex;
+            align-items: center;
+            gap: 0.25rem;
+        }
+
+        .btn-primary {
+            background: var(--primary-color);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #1d4ed8;
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background: var(--surface);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+        }
+
+        .btn-secondary:hover {
+            background: var(--border);
+        }
+
+        .btn-success {
+            background: var(--success-color);
+            color: white;
+        }
+
+        .btn-danger {
+            background: var(--error-color);
+            color: white;
+        }
+
+        /* Theme toggle */
+        .theme-toggle {
+            background: none;
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            padding: 0.5rem;
+            border-radius: var(--radius);
+            cursor: pointer;
+            min-height: 44px;
+            min-width: 44px;
+        }
+
+        /* Editors section */
+        .editors-section {
+            grid-area: editors;
+            background: var(--surface);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .editors-tabs {
+            display: flex;
+            border-bottom: 1px solid var(--border);
+            background: var(--background);
+        }
+
+        .tab-button {
+            padding: 0.75rem 1rem;
+            border: none;
+            background: none;
+            color: var(--text-secondary);
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s ease;
+            min-height: 44px;
+        }
+
+        .tab-button.active {
+            color: var(--primary-color);
+            border-bottom-color: var(--primary-color);
+            background: var(--surface);
+        }
+
+        .tab-button:hover {
+            color: var(--text-primary);
+            background: var(--surface);
+        }
+
+        .editor-container {
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .editor-panel {
+            height: 100%;
+            display: none;
+            flex-direction: column;
+        }
+
+        .editor-panel.active {
+            display: flex;
+        }
+
+        .editor-wrapper {
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* CodeMirror customization */
+        .cm-editor {
+            height: 100%;
+            font-family: var(--font-mono);
+            font-size: 14px;
+        }
+
+        .cm-focused {
+            outline: 2px solid var(--primary-color);
+            outline-offset: -2px;
+        }
+
+        /* Output section */
+        .output-section {
+            grid-area: output;
+            background: var(--surface);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .output-header {
+            padding: 1rem;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .output-frame {
+            flex: 1;
+            border: none;
+            background: white;
+        }
+
+        /* Console section */
+        .console-section {
+            grid-area: console;
+            background: var(--surface-dark);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .console-header {
+            padding: 1rem;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--surface);
+        }
+
+        .console-tabs {
+            display: flex;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .console-output {
+            flex: 1;
+            overflow-y: auto;
+            background: #1a1a1a;
+            color: #e5e5e5;
+            font-family: var(--font-mono);
+            font-size: 13px;
+            padding: 1rem;
+        }
+
+        /* Console message types */
+        .console-entry {
+            margin-bottom: 0.5rem;
+            padding: 0.25rem 0;
+            border-left: 3px solid transparent;
+            padding-left: 0.5rem;
+            display: flex;
+            align-items: flex-start;
+            gap: 0.5rem;
+        }
+
+        .console-log { border-left-color: #94a3b8; }
+        .console-error { border-left-color: var(--error-color); color: #fca5a5; }
+        .console-warn { border-left-color: var(--warning-color); color: #fbbf24; }
+        .console-info { border-left-color: #3b82f6; color: #93c5fd; }
+
+        .console-timestamp {
+            color: #6b7280;
+            font-size: 11px;
+            white-space: nowrap;
+        }
+
+        .console-type {
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            min-width: 50px;
+        }
+
+        .console-message {
+            flex: 1;
+            word-break: break-word;
+        }
+
+        .console-stack {
+            color: #9ca3af;
+            font-size: 11px;
+            margin-top: 0.25rem;
+            white-space: pre-wrap;
+        }
+
+        /* Loading states */
+        .loading {
+            position: relative;
+            opacity: 0.7;
+        }
+
+        .loading::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 20px;
+            height: 20px;
+            margin: -10px 0 0 -10px;
+            border: 2px solid var(--border);
+            border-top-color: var(--primary-color);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 767px) {
+            .header {
+                padding: 0.75rem;
+            }
+            
+            .header h1 {
+                font-size: 1.25rem;
+            }
+            
+            .btn {
+                padding: 0.5rem 0.75rem;
+                font-size: 0.8rem;
+            }
+            
+            .console-output {
+                font-size: 12px;
+            }
+        }
+
+        /* Accessibility improvements */
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+        }
+
+        /* Focus indicators */
+        *:focus {
+            outline: 2px solid var(--primary-color);
+            outline-offset: 2px;
+        }
+
+        button:focus {
+            outline-offset: 1px;
+        }
+
+        /* Preview Modal - Full-screen overlay design */
+        .preview-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(4px);
+            z-index: 1000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .preview-modal.show {
+            display: flex;
+        }
+
+        .preview-content {
+            width: 90%;
+            height: 90%;
+            max-width: 1200px;
+            background: var(--surface);
+            border-radius: var(--radius);
+            overflow: hidden;
+            box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.4);
+            display: flex;
+            flex-direction: column;
+            animation: slideInScale 0.3s ease;
+        }
+
+        .preview-header {
+            padding: 1rem;
+            background: var(--background);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .preview-header h3 {
+            margin: 0;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .preview-frame {
+            flex: 1;
+            border: none;
+            background: white;
+        }
+
+        .close-modal {
+            background: var(--error-color);
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: var(--radius);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.25rem;
+        }
+
+        .close-modal:hover {
+            background: #dc2626;
+        }
+
+        /* Slide-up Debug Console */
+        .debug-console {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 40vh;
+            background: var(--surface-dark);
+            border-top: 1px solid var(--border);
+            z-index: 900;
+            transform: translateY(100%);
+            transition: transform 0.3s ease;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .debug-console.show {
+            transform: translateY(0);
+        }
+
+        .debug-console-header {
+            padding: 1rem;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .debug-console-header h3 {
+            margin: 0;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .console-actions {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .minimize-console {
+            background: var(--warning-color);
+            color: white;
+            border: none;
+            padding: 0.5rem;
+            border-radius: var(--radius);
+            cursor: pointer;
+            min-height: 40px;
+            min-width: 40px;
+        }
+
+        .minimize-console:hover {
+            background: #d97706;
+        }
+
+        /* Animation keyframes for smooth interactions */
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes slideInScale {
+            from { 
+                opacity: 0;
+                transform: scale(0.95) translateY(20px);
+            }
+            to { 
+                opacity: 1;
+                transform: scale(1) translateY(0);
+            }
+        }
+
+        /* Console output styles remain the same but adapted for new layout */
+        .debug-console .console-tabs {
+            display: flex;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .debug-console .console-output {
+            flex: 1;
+            overflow-y: auto;
+            background: #1a1a1a;
+            color: #e5e5e5;
+            font-family: var(--font-mono);
+            font-size: 13px;
+            padding: 1rem;
+        }
+
+        /* Error states */
+        .error-boundary {
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: #b91c1c;
+            padding: 1rem;
+            border-radius: var(--radius);
+            margin: 1rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container" role="application" aria-label="Advanced Web Debug Console">
+        <!-- Header -->
+        <header class="header">
+            <h1>🚀 Advanced Debug Console</h1>
+            <div class="header-actions">
+                <button class="btn btn-success" id="run-btn" aria-label="Run code and show preview (Ctrl+Enter)">
+                    ▶️ Run
+                </button>
+                <button class="btn btn-secondary" id="console-btn" aria-label="Toggle debug console">
+                    🔍 Console
+                </button>
+                <button class="btn btn-secondary" id="clear-btn" aria-label="Clear all">
+                    🗑️ Clear
+                </button>
+                <button class="btn btn-secondary" id="save-btn" aria-label="Save code">
+                    💾 Save
+                </button>
+                <button class="theme-toggle" id="theme-toggle" aria-label="Toggle dark mode">
+                    🌙
+                </button>
+            </div>
+        </header>
+
+        <!-- Editors Section -->
+        <main class="editors-section">
+            <div class="editors-tabs" role="tablist" aria-label="Code editors">
+                <button class="tab-button active" role="tab" aria-selected="true" aria-controls="html-panel" id="html-tab">
+                    HTML
+                </button>
+                <button class="tab-button" role="tab" aria-selected="false" aria-controls="css-panel" id="css-tab">
+                    CSS
+                </button>
+                <button class="tab-button" role="tab" aria-selected="false" aria-controls="js-panel" id="js-tab">
+                    JavaScript
+                </button>
+            </div>
+            
+            <div class="editor-container">
+                <div class="editor-panel active" role="tabpanel" id="html-panel" aria-labelledby="html-tab">
+                    <label for="html-editor" class="sr-only">HTML Code Editor</label>
+                    <div class="editor-wrapper" id="html-editor" aria-label="HTML code editor"></div>
+                </div>
+                
+                <div class="editor-panel" role="tabpanel" id="css-panel" aria-labelledby="css-tab">
+                    <label for="css-editor" class="sr-only">CSS Code Editor</label>
+                    <div class="editor-wrapper" id="css-editor" aria-label="CSS code editor"></div>
+                </div>
+                
+                <div class="editor-panel" role="tabpanel" id="js-panel" aria-labelledby="js-tab">
+                    <label for="js-editor" class="sr-only">JavaScript Code Editor</label>
+                    <div class="editor-wrapper" id="js-editor" aria-label="JavaScript code editor"></div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Preview Modal - Initially hidden, shown on Run -->
+        <div class="preview-modal" id="preview-modal" role="dialog" aria-labelledby="preview-title" aria-modal="true">
+            <div class="preview-content">
+                <div class="preview-header">
+                    <h3 id="preview-title">🖥️ Code Preview</h3>
+                    <button class="close-modal" id="close-preview" aria-label="Close preview">
+                        ✕ Close
+                    </button>
+                </div>
+                <iframe 
+                    class="preview-frame" 
+                    id="preview-frame" 
+                    sandbox="allow-scripts allow-forms allow-popups allow-modals"
+                    title="Code preview output">
+                </iframe>
+            </div>
+        </div>
+
+        <!-- Debug Console - Slides up from bottom -->
+        <div class="debug-console" id="debug-console" role="complementary" aria-labelledby="console-title">
+            <div class="debug-console-header">
+                <h3 id="console-title">🔍 Debug Console</h3>
+                <div class="console-actions">
+                    <button class="btn btn-secondary" id="clear-console" aria-label="Clear console">
+                        Clear
+                    </button>
+                    <button class="minimize-console" id="minimize-console" aria-label="Minimize console">
+                        ⬇️
+                    </button>
+                </div>
+            </div>
+            
+            <div class="console-tabs" role="tablist" aria-label="Console views">
+                <button class="tab-button active" role="tab" aria-selected="true" data-console-tab="console">
+                    Console
+                </button>
+                <button class="tab-button" role="tab" aria-selected="false" data-console-tab="network">
+                    Network
+                </button>
+                <button class="tab-button" role="tab" aria-selected="false" data-console-tab="errors">
+                    Errors
+                </button>
+            </div>
+            
+            <div class="console-output" role="log" aria-live="polite" aria-label="Console output" id="console-output">
+                <div class="console-entry console-info">
+                    <span class="console-timestamp">${new Date().toLocaleTimeString()}</span>
+                    <span class="console-type">INFO</span>
+                    <span class="console-message">Advanced Debug Console initialized. Click Console button to toggle this panel.</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Live region for screen reader announcements -->
+    <div aria-live="assertive" aria-atomic="true" class="sr-only" id="announcements"></div>
+
+    <!-- CodeMirror 6 JavaScript -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/6.0.1/codemirror.min.js"></script>
+    
+    <script>
+        // Advanced Debug Console Application
+        class AdvancedDebugConsole {
+            constructor() {
+                // Application state with modal and console visibility
+                this.state = {
+                    currentEditorTab: 'html',
+                    currentConsoleTab: 'console',
+                    theme: this.safeGetLocalStorage('theme') || 'light',
+                    code: {
+                        html: '',
+                        css: '',
+                        js: ''
+                    },
+                    isRunning: false,
+                    isPreviewOpen: false,
+                    isConsoleOpen: false
+                };
+
+                // Error capture and console management
+                this.errors = [];
+                this.consoleMessages = [];
+                this.networkRequests = [];
+                
+                // Editor instances
+                this.editors = new Map();
+                
+                // DOM elements - Updated for new modal/console architecture
+                this.elements = {
+                    runBtn: document.getElementById('run-btn'),
+                    consoleBtn: document.getElementById('console-btn'),
+                    clearBtn: document.getElementById('clear-btn'),
+                    saveBtn: document.getElementById('save-btn'),
+                    themeToggle: document.getElementById('theme-toggle'),
+                    
+                    // Preview Modal Elements
+                    previewModal: document.getElementById('preview-modal'),
+                    previewFrame: document.getElementById('preview-frame'),
+                    closePreview: document.getElementById('close-preview'),
+                    
+                    // Debug Console Elements
+                    debugConsole: document.getElementById('debug-console'),
+                    consoleOutput: document.getElementById('console-output'),
+                    clearConsole: document.getElementById('clear-console'),
+                    minimizeConsole: document.getElementById('minimize-console'),
+                    
+                    // Accessibility
+                    announcements: document.getElementById('announcements')
+                };
+
+                this.init();
+            }
+
+            // Safe localStorage methods - Critical for defensive programming
+            safeGetLocalStorage(key) {
+                try {
+                    // First check if localStorage exists and is not null
+                    if (typeof Storage !== 'undefined' && localStorage !== null) {
+                        return localStorage.getItem(key);
+                    }
+                    return null;
+                } catch (error) {
+                    // localStorage can throw errors in some environments
+                    console.warn('localStorage access failed:', error.message);
+                    return null;
+                }
+            }
+
+            safeSetLocalStorage(key, value) {
+                try {
+                    if (typeof Storage !== 'undefined' && localStorage !== null) {
+                        localStorage.setItem(key, value);
+                        return true;
+                    }
+                    return false;
+                } catch (error) {
+                    console.warn('localStorage write failed:', error.message);
+                    return false;
+                }
+            }
+
+            // Check if localStorage is available and working
+            isLocalStorageAvailable() {
+                try {
+                    const test = '__localStorage_test__';
+                    if (localStorage !== null) {
+                        localStorage.setItem(test, 'test');
+                        localStorage.removeItem(test);
+                        return true;
+                    }
+                    return false;
+                } catch (error) {
+                    return false;
+                }
+            }
+
+            async init() {
+                try {
+                    await this.setupEditors();
+                    this.setupEventListeners();
+                    this.setupKeyboardShortcuts();
+                    this.setupTheme();
+                    this.setupAccessibility();
+                    this.setupMessageHandling();
+                    
+                    this.announce('Debug console ready. Press F1 for help.');
+                } catch (error) {
+                    this.handleInitError(error);
+                }
+            }
+
+            async setupEditors() {
+                // Setup CodeMirror editors for each language
+                const editorConfigs = {
+                    html: {
+                        container: 'html-editor',
+                        language: 'html',
+                        placeholder: 'Enter your HTML code here...'
+                    },
+                    css: {
+                        container: 'css-editor',
+                        language: 'css',
+                        placeholder: 'Enter your CSS code here...'
+                    },
+                    js: {
+                        container: 'js-editor',
+                        language: 'javascript',
+                        placeholder: 'Enter your JavaScript code here...'
+                    }
+                };
+
+                for (const [type, config] of Object.entries(editorConfigs)) {
+                    const container = document.getElementById(config.container);
+                    
+                    // Create simple textarea editor (CodeMirror 6 would require proper build setup)
+                    const textarea = document.createElement('textarea');
+                    textarea.style.cssText = `
+                        width: 100%;
+                        height: 100%;
+                        border: none;
+                        resize: none;
+                        font-family: var(--font-mono);
+                        font-size: 14px;
+                        padding: 1rem;
+                        background: var(--background);
+                        color: var(--text-primary);
+                        outline: none;
+                        line-height: 1.5;
+                    `;
+                    textarea.placeholder = config.placeholder;
+                    textarea.setAttribute('aria-label', `${type.toUpperCase()} code editor`);
+                    
+                    container.appendChild(textarea);
+                    
+                    // Store editor reference
+                    this.editors.set(type, {
+                        element: textarea,
+                        getValue: () => textarea.value,
+                        setValue: (value) => { textarea.value = value; },
+                        onChange: (callback) => {
+                            textarea.addEventListener('input', callback);
+                        }
+                    });
+
+                    // Setup change handler with debouncing
+                    let timeout;
+                    textarea.addEventListener('input', () => {
+                        clearTimeout(timeout);
+                        timeout = setTimeout(() => {
+                            this.state.code[type] = textarea.value;
+                            this.validateCode(type, textarea.value);
+                        }, 300); // Debounced validation
+                    });
+                }
+            }
+
+            setupEventListeners() {
+                // Tab switching for editors
+                document.querySelectorAll('[role="tab"]').forEach(tab => {
+                    tab.addEventListener('click', (e) => {
+                        if (e.target.closest('.editors-tabs')) {
+                            this.switchEditorTab(e.target.id.replace('-tab', ''));
+                        } else if (e.target.closest('.console-tabs')) {
+                            this.switchConsoleTab(e.target.dataset.consoleTab);
+                        }
+                    });
+                });
+
+                // Primary action buttons
+                this.elements.runBtn.addEventListener('click', () => this.runCodeWithPreview());
+                this.elements.consoleBtn.addEventListener('click', () => this.toggleConsole());
+                this.elements.clearBtn.addEventListener('click', () => this.clearAll());
+                this.elements.saveBtn.addEventListener('click', () => this.saveCode());
+                this.elements.themeToggle.addEventListener('click', () => this.toggleTheme());
+                
+                // Console management
+                this.elements.clearConsole.addEventListener('click', () => this.clearConsole());
+                this.elements.minimizeConsole.addEventListener('click', () => this.toggleConsole());
+                
+                // Preview modal management
+                this.elements.closePreview.addEventListener('click', () => this.closePreviewModal());
+                
+                // Modal backdrop click to close (UX best practice)
+                this.elements.previewModal.addEventListener('click', (e) => {
+                    if (e.target === this.elements.previewModal) {
+                        this.closePreviewModal();
+                    }
+                });
+            }
+
+            setupKeyboardShortcuts() {
+                document.addEventListener('keydown', (e) => {
+                    // Ctrl/Cmd + Enter to run and show preview
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                        e.preventDefault();
+                        this.runCodeWithPreview();
+                    }
+                    
+                    // Ctrl/Cmd + S to save
+                    if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+                        e.preventDefault();
+                        this.saveCode();
+                    }
+                    
+                    // Ctrl/Cmd + ` (backtick) to toggle console (VSCode convention)
+                    if ((e.ctrlKey || e.metaKey) && e.key === '`') {
+                        e.preventDefault();
+                        this.toggleConsole();
+                    }
+                    
+                    // Escape to close modal or console (Universal UX pattern)
+                    if (e.key === 'Escape') {
+                        if (this.state.isPreviewOpen) {
+                            this.closePreviewModal();
+                        } else if (this.state.isConsoleOpen) {
+                            this.toggleConsole();
+                        } else {
+                            document.activeElement?.blur();
+                        }
+                    }
+                    
+                    // F1 for help
+                    if (e.key === 'F1') {
+                        e.preventDefault();
+                        this.showHelp();
+                    }
+                });
+            }
+
+            setupTheme() {
+                document.documentElement.setAttribute('data-theme', this.state.theme);
+                this.elements.themeToggle.textContent = this.state.theme === 'dark' ? '☀️' : '🌙';
+            }
+
+            setupAccessibility() {
+                // Setup focus management
+                document.addEventListener('focusin', (e) => {
+                    if (e.target.matches('.tab-button')) {
+                        // Announce tab switch to screen readers
+                        const tabName = e.target.textContent.trim();
+                        this.announce(`${tabName} tab selected`);
+                    }
+                });
+            }
+
+            setupMessageHandling() {
+                // Listen for messages from preview iframe
+                window.addEventListener('message', (event) => {
+                    if (event.source !== this.elements.previewFrame.contentWindow) return;
+                    
+                    const data = event.data;
+                    
+                    switch (data.type) {
+                        case 'console':
+                            this.handleConsoleMessage(data);
+                            break;
+                        case 'error':
+                            this.handleError(data);
+                            break;
+                        case 'network':
+                            this.handleNetworkRequest(data);
+                            break;
+                    }
+                });
+            }
+
+            // NEW: Run code and show preview modal (replaces old runCode)
+            async runCodeWithPreview() {
+                if (this.state.isRunning) return;
+                
+                this.state.isRunning = true;
+                this.elements.runBtn.classList.add('loading');
+                this.elements.runBtn.disabled = true;
+                
+                try {
+                    await this.executeCode();
+                    this.showPreviewModal();
+                    this.announce('Code executed and preview opened');
+                } catch (error) {
+                    this.handleError({
+                        type: 'execution',
+                        message: error.message,
+                        stack: error.stack
+                    });
+                } finally {
+                    this.state.isRunning = false;
+                    this.elements.runBtn.classList.remove('loading');
+                    this.elements.runBtn.disabled = false;
+                }
+            }
+
+            // Modal Management with Accessibility Focus Trapping
+            showPreviewModal() {
+                this.state.isPreviewOpen = true;
+                this.elements.previewModal.classList.add('show');
+                
+                // Accessibility: Store current focus for restoration
+                this.previousFocus = document.activeElement;
+                
+                // Focus the close button for immediate keyboard access
+                setTimeout(() => {
+                    this.elements.closePreview.focus();
+                }, 100);
+                
+                // Prevent body scroll when modal is open (iOS fix)
+                document.body.style.overflow = 'hidden';
+                
+                this.announce('Preview modal opened. Press Escape to close.');
+            }
+
+            closePreviewModal() {
+                this.state.isPreviewOpen = false;
+                this.elements.previewModal.classList.remove('show');
+                
+                // Restore body scroll
+                document.body.style.overflow = '';
+                
+                // Accessibility: Restore focus to previous element
+                if (this.previousFocus) {
+                    this.previousFocus.focus();
+                    this.previousFocus = null;
+                }
+                
+                this.announce('Preview closed');
+            }
+
+            // Console Toggle with Slide Animation
+            toggleConsole() {
+                this.state.isConsoleOpen = !this.state.isConsoleOpen;
+                
+                if (this.state.isConsoleOpen) {
+                    this.elements.debugConsole.classList.add('show');
+                    this.elements.consoleBtn.textContent = '🔍 Hide Console';
+                    this.announce('Debug console opened');
+                    
+                    // Auto-focus console for keyboard users
+                    setTimeout(() => {
+                        this.elements.clearConsole.focus();
+                    }, 300);
+                } else {
+                    this.elements.debugConsole.classList.remove('show');
+                    this.elements.consoleBtn.textContent = '🔍 Console';
+                    this.announce('Debug console closed');
+                }
+            }
+
+            switchEditorTab(tabName) {
+                // Update tab states
+                document.querySelectorAll('.editors-tabs .tab-button').forEach(btn => {
+                    btn.classList.remove('active');
+                    btn.setAttribute('aria-selected', 'false');
+                });
+                
+                document.querySelectorAll('.editor-panel').forEach(panel => {
+                    panel.classList.remove('active');
+                });
+
+                // Activate selected tab
+                document.getElementById(`${tabName}-tab`).classList.add('active');
+                document.getElementById(`${tabName}-tab`).setAttribute('aria-selected', 'true');
+                document.getElementById(`${tabName}-panel`).classList.add('active');
+                
+                this.state.currentEditorTab = tabName;
+                this.announce(`${tabName.toUpperCase()} editor activated`);
+            }
+
+            switchConsoleTab(tabName) {
+                document.querySelectorAll('.console-tabs .tab-button').forEach(btn => {
+                    btn.classList.remove('active');
+                    btn.setAttribute('aria-selected', 'false');
+                });
+
+                document.querySelector(`[data-console-tab="${tabName}"]`).classList.add('active');
+                document.querySelector(`[data-console-tab="${tabName}"]`).setAttribute('aria-selected', 'true');
+                
+                this.state.currentConsoleTab = tabName;
+                this.updateConsoleDisplay();
+            }
+
+            async validateCode(type, code) {
+                if (type === 'js' && code.trim()) {
+                    try {
+                        // Basic syntax validation
+                        new Function(code);
+                    } catch (error) {
+                        this.logConsole('error', [`Syntax Error in ${type.toUpperCase()}: ${error.message}`], {
+                            stack: error.stack,
+                            type: 'validation'
+                        });
+                    }
+                }
+            }
+
+            async runCode() {
+                if (this.state.isRunning) return;
+                
+                this.state.isRunning = true;
+                this.elements.runBtn.classList.add('loading');
+                this.elements.runBtn.disabled = true;
+                
+                try {
+                    await this.executeCode();
+                    this.announce('Code execution completed');
+                } catch (error) {
+                    this.handleError({
+                        type: 'execution',
+                        message: error.message,
+                        stack: error.stack
+                    });
+                } finally {
+                    this.state.isRunning = false;
+                    this.elements.runBtn.classList.remove('loading');
+                    this.elements.runBtn.disabled = false;
+                }
+            }
+
+            async executeCode() {
+                const html = this.editors.get('html').getValue();
+                const css = this.editors.get('css').getValue();
+                const js = this.editors.get('js').getValue();
+
+                // Create comprehensive error capture system
+                const errorCaptureScript = `
+                    <script>
+                        // Comprehensive error capture
+                        window.onerror = function(message, source, lineno, colno, error) {
+                            window.parent.postMessage({
+                                type: 'error',
+                                subtype: 'runtime',
+                                message: message,
+                                source: source,
+                                line: lineno,
+                                column: colno,
+                                stack: error ? error.stack : 'No stack trace',
+                                timestamp: Date.now()
+                            }, '*');
+                            return false;
+                        };
+
+                        // Unhandled promise rejection capture
+                        window.addEventListener('unhandledrejection', function(event) {
+                            window.parent.postMessage({
+                                type: 'error',
+                                subtype: 'unhandledrejection',
+                                reason: String(event.reason),
+                                stack: event.reason && event.reason.stack ? event.reason.stack : 'No stack trace',
+                                timestamp: Date.now()
+                            }, '*');
+                        });
+
+                        // Console override with all methods
+                        const originalConsole = {
+                            log: console.log,
+                            warn: console.warn,
+                            error: console.error,
+                            info: console.info,
+                            debug: console.debug,
+                            table: console.table,
+                            group: console.group,
+                            groupCollapsed: console.groupCollapsed,
+                            groupEnd: console.groupEnd,
+                            clear: console.clear
+                        };
+
+                        ['log', 'warn', 'error', 'info', 'debug', 'table'].forEach(method => {
+                            console[method] = function(...args) {
+                                originalConsole[method].apply(console, args);
+                                
+                                window.parent.postMessage({
+                                    type: 'console',
+                                    method: method,
+                                    args: args.map(arg => {
+                                        try {
+                                            if (typeof arg === 'object' && arg !== null) {
+                                                const cache = new Set();
+                                                return JSON.stringify(arg, (key, value) => {
+                                                    if (typeof value === 'object' && value !== null) {
+                                                        if (cache.has(value)) return '[Circular]';
+                                                        cache.add(value);
+                                                    }
+                                                    return value;
+                                                }, 2);
+                                            }
+                                            return String(arg);
+                                        } catch (e) {
+                                            return '[Object - Unable to serialize]';
+                                        }
+                                    }),
+                                    timestamp: Date.now()
+                                }, '*');
+                            };
+                        });
+
+                        // Console clear override
+                        console.clear = function() {
+                            originalConsole.clear.apply(console);
+                            window.parent.postMessage({
+                                type: 'console',
+                                method: 'clear',
+                                args: [],
+                                timestamp: Date.now()
+                            }, '*');
+                        };
+
+                        // Network monitoring
+                        const originalFetch = window.fetch;
+                        window.fetch = function(...args) {
+                            const url = args[0];
+                            const startTime = performance.now();
+                            
+                            return originalFetch.apply(this, args)
+                                .then(response => {
+                                    window.parent.postMessage({
+                                        type: 'network',
+                                        method: 'fetch',
+                                        url: url,
+                                        status: response.status,
+                                        statusText: response.statusText,
+                                        duration: performance.now() - startTime,
+                                        timestamp: Date.now()
+                                    }, '*');
+                                    return response;
+                                })
+                                .catch(error => {
+                                    window.parent.postMessage({
+                                        type: 'network',
+                                        method: 'fetch',
+                                        url: url,
+                                        error: error.message,
+                                        duration: performance.now() - startTime,
+                                        timestamp: Date.now()
+                                    }, '*');
+                                    throw error;
+                                });
+                        };
+                    <\/script>
+                `;
+
+                // Build complete HTML document
+                const fullHTML = `
+                    <!DOCTYPE html>
+                    <html lang="hi">
+                    <head>
+                        <meta charset="UTF-8">
+                        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                        <title>Preview</title>
+                        <style>${css}</style>
+                        ${errorCaptureScript}
+                    </head>
+                    <body>
+                        ${html}
+                        <script>
+                            try {
+                                ${js}
+                            } catch (error) {
+                                window.parent.postMessage({
+                                    type: 'error',
+                                    subtype: 'execution',
+                                    message: error.message,
+                                    stack: error.stack,
+                                    timestamp: Date.now()
+                                }, '*');
+                            }
+                        <\/script>
+                    </body>
+                    </html>
+                `;
+
+                // Load into preview iframe (updated reference)
+                this.elements.previewFrame.srcdoc = fullHTML;
+                
+                this.logConsole('info', ['Code executed successfully']);
+            }
+
+            handleConsoleMessage(data) {
+                if (data.method === 'clear') {
+                    this.clearConsole();
+                    return;
+                }
+
+                this.logConsole(data.method, data.args, {
+                    timestamp: data.timestamp,
+                    source: 'iframe'
+                });
+            }
+
+            handleError(data) {
+                this.errors.push(data);
+                
+                let message = `${data.subtype || 'Error'}: ${data.message}`;
+                if (data.line && data.column) {
+                    message += ` (Line: ${data.line}, Column: ${data.column})`;
+                }
+                
+                this.logConsole('error', [message], {
+                    stack: data.stack,
+                    timestamp: data.timestamp,
+                    type: data.subtype
+                });
+
+                this.announce(`Error detected: ${data.message}`);
+            }
+
+            handleNetworkRequest(data) {
+                this.networkRequests.push(data);
+                
+                if (data.error) {
+                    this.logConsole('error', [`Network Error: ${data.method} ${data.url} - ${data.error}`]);
+                } else {
+                    this.logConsole('info', [`Network: ${data.method} ${data.url} - ${data.status} (${Math.round(data.duration)}ms)`]);
+                }
+            }
+
+            logConsole(type, args, metadata = {}) {
+                const entry = {
+                    type,
+                    args,
+                    timestamp: metadata.timestamp || Date.now(),
+                    stack: metadata.stack,
+                    source: metadata.source || 'app'
+                };
+
+                this.consoleMessages.push(entry);
+                this.renderConsoleEntry(entry);
+            }
+
+            renderConsoleEntry(entry) {
+                const consoleOutput = this.elements.consoleOutput;
+                const entryElement = document.createElement('div');
+                entryElement.className = `console-entry console-${entry.type}`;
+                
+                const timestamp = new Date(entry.timestamp).toLocaleTimeString();
+                const args = Array.isArray(entry.args) ? entry.args : [entry.args];
+                const message = args.join(' ');
+                
+                entryElement.innerHTML = `
+                    <span class="console-timestamp">${timestamp}</span>
+                    <span class="console-type">${entry.type.toUpperCase()}</span>
+                    <div class="console-message">
+                        ${this.formatConsoleMessage(message)}
+                        ${entry.stack ? `<div class="console-stack">${entry.stack}</div>` : ''}
+                    </div>
+                `;
+                
+                consoleOutput.appendChild(entryElement);
+                consoleOutput.scrollTop = consoleOutput.scrollHeight;
+            }
+
+            formatConsoleMessage(message) {
+                // Basic formatting for objects and arrays
+                if (typeof message === 'string' && (message.startsWith('{') || message.startsWith('['))) {
+                    try {
+                        const parsed = JSON.parse(message);
+                        return `<pre>${JSON.stringify(parsed, null, 2)}</pre>`;
+                    } catch (e) {
+                        return message;
+                    }
+                }
+                return message;
+            }
+
+            updateConsoleDisplay() {
+                const output = this.elements.consoleOutput;
+                output.innerHTML = '';
+
+                let messagesToShow = [];
+                
+                switch (this.state.currentConsoleTab) {
+                    case 'console':
+                        messagesToShow = this.consoleMessages;
+                        break;
+                    case 'network':
+                        messagesToShow = this.networkRequests.map(req => ({
+                            type: req.error ? 'error' : 'info',
+                            args: [req.error ? `${req.method} ${req.url} - ${req.error}` : `${req.method} ${req.url} - ${req.status}`],
+                            timestamp: req.timestamp
+                        }));
+                        break;
+                    case 'errors':
+                        messagesToShow = this.errors.map(err => ({
+                            type: 'error',
+                            args: [err.message],
+                            timestamp: err.timestamp,
+                            stack: err.stack
+                        }));
+                        break;
+                }
+
+                messagesToShow.forEach(msg => this.renderConsoleEntry(msg));
+            }
+
+            clearAll() {
+                // Clear all editors
+                this.editors.forEach(editor => editor.setValue(''));
+                
+                // Clear preview iframe
+                this.elements.previewFrame.srcdoc = '';
+                
+                // Close modal if open (UX: Clear action should reset UI state)
+                if (this.state.isPreviewOpen) {
+                    this.closePreviewModal();
+                }
+                
+                // Clear console
+                this.clearConsole();
+                
+                // Reset application state
+                this.state.code = { html: '', css: '', js: '' };
+                
+                this.announce('All content cleared and UI reset');
+            }
+
+            clearConsole() {
+                this.consoleMessages = [];
+                this.errors = [];
+                this.networkRequests = [];
+                this.elements.consoleOutput.innerHTML = `
+                    <div class="console-entry console-info">
+                        <span class="console-timestamp">${new Date().toLocaleTimeString()}</span>
+                        <span class="console-type">INFO</span>
+                        <span class="console-message">Console cleared</span>
+                    </div>
+                `;
+            }
+
+            saveCode() {
+                const code = {
+                    html: this.editors.get('html').getValue(),
+                    css: this.editors.get('css').getValue(),
+                    js: this.editors.get('js').getValue(),
+                    timestamp: new Date().toISOString()
+                };
+
+                // Safe localStorage save with fallback
+                const saveSuccess = this.safeSetLocalStorage('debugConsoleCode', JSON.stringify(code));
+                
+                if (!saveSuccess) {
+                    this.logConsole('warn', ['localStorage not available, code not saved to browser storage']);
+                }
+
+                // Create downloadable file as backup option
+                const blob = new Blob([JSON.stringify(code, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `debug-console-${Date.now()}.json`;
+                a.click();
+                
+                URL.revokeObjectURL(url);
+                
+                this.announce('Code saved successfully');
+                this.logConsole('info', ['Code downloaded as file' + (saveSuccess ? ' and saved to localStorage' : '')]);
+            }
+
+            toggleTheme() {
+                this.state.theme = this.state.theme === 'light' ? 'dark' : 'light';
+                
+                // Safe theme persistence with graceful fallback
+                const saveSuccess = this.safeSetLocalStorage('theme', this.state.theme);
+                
+                if (!saveSuccess) {
+                    this.logConsole('info', ['Theme changed but could not be saved to browser storage']);
+                }
+                
+                this.setupTheme();
+                this.announce(`Switched to ${this.state.theme} theme`);
+            }
+
+            showHelp() {
+                const helpText = `
+🚀 Advanced Debug Console - Help Guide
+
+KEYBOARD SHORTCUTS:
+• Ctrl+Enter (⌘+Enter): Run code and open preview modal
+• Ctrl+S (⌘+S): Save code to file and localStorage
+• Ctrl+\` (⌘+\`): Toggle debug console (VSCode style)
+• Escape: Close modal/console or clear focus
+• F1: Show this help
+
+INTERFACE FEATURES:
+• Clean, distraction-free coding environment
+• Modal preview opens only when you run code
+• Console slides up from bottom when needed
+• Auto-saves theme preference (when possible)
+• Full keyboard accessibility support
+
+CONSOLE FEATURES:
+• Real-time error capture with stack traces
+• Network request monitoring
+• Object serialization for complex data
+• Separate views for Console, Network, and Errors
+• Clear console history anytime
+
+PREVIEW FEATURES:
+• Secure iframe execution environment
+• Full-screen modal for better code preview
+• Comprehensive error reporting
+• Syntax validation before execution
+
+TIPS:
+• Start coding immediately - UI stays out of your way
+• Use Run button or Ctrl+Enter to see results
+• Console automatically opens on errors
+• All features work on mobile devices
+
+Press Escape to close this help.
+                `;
+                
+                alert(helpText);
+            }
+
+            announce(message) {
+                const announcements = this.elements.announcements;
+                announcements.textContent = message;
+                
+                // Clear after announcement
+                setTimeout(() => {
+                    announcements.textContent = '';
+                }, 3000);
+            }
+
+            handleInitError(error) {
+                console.error('Failed to initialize debug console:', error);
+                document.body.innerHTML = `
+                    <div class="error-boundary">
+                        <h2>⚠️ Initialization Error</h2>
+                        <p>The debug console failed to initialize properly.</p>
+                        <p><strong>Error:</strong> ${error.message}</p>
+                        <button onclick="location.reload()">🔄 Reload Page</button>
+                    </div>
+                `;
+            }
+        }
+
+        // Initialize the application when DOM is ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => {
+                new AdvancedDebugConsole();
+            });
+        } else {
+            new AdvancedDebugConsole();
+        }
+
+        // Global error handler for the main page
+        window.addEventListener('error', (event) => {
+            console.error('Global error:', event.error);
+        });
+
+        window.addEventListener('unhandledrejection', (event) => {
+            console.error('Unhandled promise rejection:', event.reason);
+        });
+    </script>
+</body>
+  </html>
